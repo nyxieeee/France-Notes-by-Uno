@@ -37,6 +37,25 @@ try {
   await assert.rejects(ai.generateChatCompletion(messages, 'knowledge'), /Unavailable/)
   assert.deepEqual(calls.map(c => c.url), ['/api/gemini'])
 
+  process.env.NVIDIA_API_KEY = 'fixture-key'
+  const { default: nvidiaHandler } = await load(await fs.readFile(new URL('../api/nvidia.ts', import.meta.url), 'utf8'))
+  const nvidiaResponse = { status(value) { this.code = value; return this }, json(value) { this.value = value; return this } }
+  let nvidiaBody
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, 'https://integrate.api.nvidia.com/v1/chat/completions')
+    nvidiaBody = JSON.parse(options.body)
+    // Reproduce a reasoning-only response if the direct-answer flag is absent.
+    return Response.json({ choices: [{ message: { content: nvidiaBody.chat_template_kwargs?.enable_thinking === false ? '{"questions":[]}' : '', reasoning_content: 'Internal reasoning' } }] })
+  }
+  await nvidiaHandler({ method: 'POST', body: { messages, max_tokens: 6000, response_format: { type: 'json_object' } } }, nvidiaResponse)
+  assert.equal(nvidiaResponse.code, 200)
+  assert.equal(nvidiaBody.chat_template_kwargs.enable_thinking, false)
+  assert.equal(nvidiaBody.max_tokens, 6000)
+  assert.deepEqual(nvidiaBody.response_format, { type: 'json_object' })
+  assert.equal(nvidiaResponse.value.choices[0].message.content, '{"questions":[]}')
+  await nvidiaHandler({ method: 'POST', body: { model: 'nvidia/nemotron-nano-12b-v2-vl', messages } }, nvidiaResponse)
+  assert.equal(nvidiaBody.chat_template_kwargs, undefined)
+
   process.env.CLOUDFLARE_ACCOUNT_ID = 'fixture-account'
   process.env.CLOUDFLARE_API_TOKEN = 'fixture-token'
   const { default: handler } = await load(await fs.readFile(new URL('../api/cloudflare.ts', import.meta.url), 'utf8'))
@@ -59,10 +78,10 @@ try {
   await handler({ method: 'POST', body: { messages } }, response)
   assert.equal(response.code, 429)
   assert.equal(response.value.error, 'Daily allowance exhausted')
-  console.log('Passed: Nemotron generation routes, Groq chat, Cloudflare fallback order, Gemini isolation, reasoning cleanup, proxy model pinning, JSON forwarding and quota errors.')
+  console.log('Passed: Nemotron generation routes, Groq chat, Cloudflare fallback order, Gemini isolation, reasoning cleanup, proxy model pinning, JSON forwarding and quota errors, and Nemotron direct-answer mode.')
 } finally {
   globalThis.fetch = originalFetch
-  for (const key of ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN']) {
+  for (const key of ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'NVIDIA_API_KEY']) {
     if (savedEnv[key] === undefined) delete process.env[key]
     else process.env[key] = savedEnv[key]
   }

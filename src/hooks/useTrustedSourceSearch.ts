@@ -12,10 +12,12 @@ export function useTrustedSourceSearch() {
   const [isSearching, setIsSearching] = useState(false)
   const [searchedQuery, setSearchedQuery] = useState('')
   const [page, setPage] = useState(1)
+  const [error, setError] = useState<string | null>(null)
 
   const search = async (q: string, isLoadMore = false) => {
     if (!q.trim()) return
 
+    setError(null)
     setIsSearching(true)
     setSearchedQuery(q)
     const currentPage = isLoadMore ? page + 1 : 1
@@ -53,11 +55,17 @@ export function useTrustedSourceSearch() {
       apply((response.results || []).map((r: any) => ({ ...r, id: generateId() })) as KnowledgeSearchResult[])
     } catch (error) {
       console.error('Trusted source search error:', error)
+      const detail = error instanceof Error ? error.message : ''
+      setError(/api.?key|unauthorized|not configured|permission|403|401/i.test(detail)
+        ? 'Trusted source search is unavailable because the search service could not authenticate. Please contact the app administrator.'
+        : /quota|rate.?limit|429|resource.exhausted/i.test(detail)
+          ? 'Trusted source search has reached its usage limit. Please try again later.'
+          : 'Trusted source search could not be completed. Please try again.')
       if (!isLoadMore) setResults([])
     } finally {
       setIsSearching(false)
     }
   }
 
-  return { results, isSearching, searchedQuery, search }
+  return { results, isSearching, searchedQuery, search, error }
 }

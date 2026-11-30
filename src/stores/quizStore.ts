@@ -1,4 +1,4 @@
-import { quizTypePlan, validQuizQuestion, questionFingerprint } from '@/lib/quizGeneration'
+import { quizTypePlan, validQuizQuestion, questionFingerprint, cleanQuizQuestionText } from '@/lib/quizGeneration'
 import { create } from 'zustand'
 import type { Quiz, QuizQuestion, QuizSetupConfig } from '@/types'
 import { shuffleArray, checkQuestionAnswer } from '@/lib/utils'
@@ -179,6 +179,7 @@ export const useQuizStore = create<QuizState>()((set, get) => ({
           Each question must have: 
           - 'id' (string)
           - 'question' (string. For 'case_study', include a full clinical scenario here. For 'fill_blank', use '_____' for the blank. For 'essay', ask an open-ended clinical scenario requiring deep clinical rationale.)
+          - Keep answer options ONLY in 'choices', never inside 'question'. The app renders and shuffles choices separately. Do not prefix choices with A/B/C/D or numbers. correct_answer must contain the exact choice text, never its letter. In rationales, refer to choices by their text, never letters.
           - 'type' (must be exactly one of: 'multiple_choice', 'sata', 'situational', 'clinical_judgment', 'nclex', 'prioritization', 'true_false', 'identification', 'fill_blank', 'essay', 'case_study')
           - 'choices' (array of strings. EXACTLY 4 choices. For SATA, provide 5-6. For True/False, provide exactly ["True", "False"]. For Identification, Fill in the blanks, or Essay, provide an empty array [].)
           - 'correct_answer' (string or array of strings. For SATA, this MUST be an array of strings. For Essay, provide a detailed bulleted sample/model response highlighting all the key medical terms/rationales that the student should have included.)
@@ -233,7 +234,10 @@ export const useQuizStore = create<QuizState>()((set, get) => ({
           const seen = new Set(generatedQuestions.map(q => questionFingerprint(q.question)))
           const rawQuestions = Array.isArray(result.questions) ? result.questions : []
           // Accept only the valid prefix: retry the same planned slot if the model drifts.
-          for (const raw of rawQuestions.slice(0, count)) {
+          for (const generated of rawQuestions.slice(0, count)) {
+            const raw = generated && typeof generated.question === 'string' && Array.isArray(generated.choices) && generated.choices.every((c: unknown) => typeof c === 'string')
+              ? { ...generated, question: cleanQuizQuestionText(generated.question, generated.choices) }
+              : generated
             const expected = typePlan[offset + batch.length]
             if (!validQuizQuestion(raw, expected) || seen.has(questionFingerprint(raw.question))) {
               lastReason = 'The generated question did not match the selected format or repeated an earlier question.'

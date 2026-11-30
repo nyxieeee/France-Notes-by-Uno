@@ -1,3 +1,4 @@
+import { cleanQuizQuestionText } from '@/lib/quizGeneration'
 import { downloadFile } from '@/lib/fileDownload'
 import { useState, useRef, useEffect } from 'react'
 import { useQuizStore } from '@/stores/quizStore'
@@ -126,7 +127,7 @@ export default function QuizPage() {
                 <span style="font-size:9px; font-weight:800; color:#9ca3af; text-transform:uppercase; letter-spacing:1.2px;">Question ${i + 1}</span>
                 <span style="font-size:9px; font-weight:800; padding:2px 8px; border-radius:999px; background:${isCorrect ? '#d1fae5' : '#ffe4e6'}; color:${isCorrect ? '#065f46' : '#be123c'};">${isCorrect ? '✓ Correct' : 'Incorrect'}</span>
               </div>
-              <div style="font-size:12px; font-weight:700; color:#1f2937; margin-bottom:8px; line-height:1.5;">${q.question}</div>
+              <div style="font-size:12px; font-weight:700; color:#1f2937; margin-bottom:8px; line-height:1.5;">${cleanQuizQuestionText(q.question, q.choices || [])}</div>
               <div style="font-size:10.5px; color:#6b7280; margin-bottom:3px;"><b>Your Answer:</b> ${userAnsText}</div>
               <div style="font-size:10.5px; color:#6b7280; margin-bottom:10px;"><b>Correct Answer:</b> <span style="color:#059669; font-weight:700;">${correctAnsText}</span></div>
               <div style="background:#fce7f3; border-radius:8px; padding:10px 12px;">
@@ -231,7 +232,7 @@ export default function QuizPage() {
                   <span style="font-size:9px; font-weight:800; color:#9ca3af; text-transform:uppercase; letter-spacing:1.2px;">Question ${i + 1}</span>
                   <span style="font-size:9px; font-weight:800; padding:2px 8px; border-radius:999px; background:${isCorrect ? '#d1fae5' : '#ffe4e6'}; color:${isCorrect ? '#065f46' : '#be123c'};">${isCorrect ? '✓ Correct' : 'Incorrect'}</span>
                 </div>
-                <div style="font-size:12px; font-weight:700; color:#1f2937; margin-bottom:8px; line-height:1.5;">${q.question}</div>
+                <div style="font-size:12px; font-weight:700; color:#1f2937; margin-bottom:8px; line-height:1.5;">${cleanQuizQuestionText(q.question, q.choices || [])}</div>
                 <div style="font-size:10.5px; color:#6b7280; margin-bottom:3px;"><b>Your Answer:</b> ${userAnsText}</div>
                 <div style="font-size:10.5px; color:#6b7280; margin-bottom:10px;"><b>Correct Answer:</b> <span style="color:#059669; font-weight:700;">${correctAnsText}</span></div>
                 <div style="background:#fce7f3; border-radius:8px; padding:10px 12px;">
@@ -868,7 +869,7 @@ function QuizEngine() {
               </span>
               {isSata && <span className="text-[11.5px] font-medium text-[var(--warning)]">Select all that apply</span>}
             </div>
-            <h2 className="text-[17px] sm:text-[19px] font-semibold leading-relaxed">{question.question}</h2>
+            <h2 className="text-[17px] sm:text-[19px] font-semibold leading-relaxed">{cleanQuizQuestionText(question.question, question.choices || [])}</h2>
           </div>
 
           {isEssayInput ? (
@@ -1114,7 +1115,7 @@ function QuizResults() {
                     <span className={cn('w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-white', correct ? 'bg-[var(--success)]' : 'bg-[var(--error)]')}>
                       {correct ? <Check size={14} weight="bold" /> : <X size={14} weight="bold" />}
                     </span>
-                    <span className="text-[13.5px] font-medium flex-1"><span className="text-[var(--text-secondary)]">{index + 1}.</span> {q.question}</span>
+                    <span className="text-[13.5px] font-medium flex-1"><span className="text-[var(--text-secondary)]">{index + 1}.</span> {cleanQuizQuestionText(q.question, q.choices || [])}</span>
                     <ChevronDown size={16} className={cn('text-[var(--text-secondary)] mt-1 shrink-0 transition-transform', isOpen && 'rotate-180')} />
                   </button>
                   {isOpen && (

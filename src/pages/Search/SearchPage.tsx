@@ -328,6 +328,12 @@ export default function SearchPage() {
       {/* Trusted sources (web) */}
       {tab === 'sources' && (
         <div className="space-y-3">
+          {sources.error && !sources.isSearching && (
+            <div role="alert" className="fn-card p-5 text-center space-y-3">
+              <p className="text-sm text-[var(--error)]">{sources.error}</p>
+              <button onClick={() => sources.search(sources.searchedQuery)} className="btn-secondary px-4 py-2 text-sm">Retry search</button>
+            </div>
+          )}
           {sources.isSearching ? (
             <div className="flex flex-col items-center py-16 text-center">
               <CircleNotch size={30} className="animate-spin text-[var(--pink)] mb-3" />
@@ -362,7 +368,7 @@ export default function SearchPage() {
                 </button>
               </div>
             </>
-          ) : sources.searchedQuery ? (
+          ) : sources.error ? null : sources.searchedQuery ? (
             <p className="text-center text-sm text-[var(--text-secondary)] py-10">No references found for “{sources.searchedQuery}”. Try a broader nursing concept.</p>
           ) : (
             <div className="fn-card p-6 text-center">

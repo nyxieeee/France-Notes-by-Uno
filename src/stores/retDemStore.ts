@@ -154,7 +154,7 @@ export const useRetDemStore = create<RetDemState>()((set, get) => ({
       const randomSeed = Math.random().toString(36).substring(7)
       const prompt = `Generate a fresh, unique, and complete nursing procedure guide for: "${topic}". Seed: ${randomSeed}`
 
-      const result = await generateJSON(prompt, systemPrompt, 'retdem', 0.8, 4000)
+      const result = await generateJSON(prompt, systemPrompt, 'retdem', 0.2, 8000)
       if (!Array.isArray(result?.steps) || result.steps.length === 0) {
         throw new RetDemError('The procedure came back incomplete. Please try generating it again.')
       }
@@ -224,7 +224,7 @@ export const useRetDemStore = create<RetDemState>()((set, get) => ({
       const randomSeed = Math.random().toString(36).substring(7)
       const prompt = `Convert this reference into a detailed checklist. Seed: ${randomSeed}\n\nReference:\n${combinedText}`
 
-      const result = await generateJSON(prompt, systemPrompt, 'retdem', 0.8, 4000)
+      const result = await generateJSON(prompt, systemPrompt, 'retdem', 0.2, 8000)
       if (!Array.isArray(result?.steps) || result.steps.length === 0) {
         throw new RetDemError('Couldn\'t build a checklist from that file. Try a clearer copy or a different file.')
       }

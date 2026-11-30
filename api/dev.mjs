@@ -126,10 +126,11 @@ async function handleRequest(req, res) {
 
     } else if (path === '/api/nvidia') {
       if (!NVIDIA_API_KEY) throw new Error('NVIDIA_API_KEY not set')
+      const selectedModel = body.model || 'nvidia/nemotron-3.5-super-vl-120b-a12b'
       const apiRes = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${NVIDIA_API_KEY}` },
-        body: JSON.stringify({ ...body, model: body.model || 'nvidia/nemotron-3.5-super-vl-120b-a12b' }),
+        body: JSON.stringify({ ...body, model: selectedModel, ...(selectedModel === 'nvidia/nemotron-3.5-super-vl-120b-a12b' ? { chat_template_kwargs: { enable_thinking: false } } : {}) }),
       })
       const data = await apiRes.json()
       res.writeHead(apiRes.status, { 'Content-Type': 'application/json' })

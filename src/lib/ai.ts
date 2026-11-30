@@ -522,16 +522,23 @@ async function routedCall(
   for (const fallback of chain) {
     try {
       console.log(`[AI Router] Attempting ${feature} on ${fallback.provider}/${fallback.model}...`)
+      let response: string
       switch (fallback.provider) {
         case 'groq':
-          return await callGroq(messages, fallback.model, temperature, maxTokens, jsonMode)
+          response = await callGroq(messages, fallback.model, temperature, maxTokens, jsonMode)
+          break
         case 'nvidia':
-          return await callNvidia(messages, fallback.model, temperature, maxTokens, jsonMode)
+          response = await callNvidia(messages, fallback.model, temperature, maxTokens, jsonMode)
+          break
         case 'cloudflare':
-          return await callCloudflare(messages, fallback.model, temperature, maxTokens, jsonMode)
+          response = await callCloudflare(messages, fallback.model, temperature, maxTokens, jsonMode)
+          break
         case 'gemini':
-          return await callGemini(messages, fallback.model, temperature, maxTokens, jsonMode)
+          response = await callGemini(messages, fallback.model, temperature, maxTokens, jsonMode)
+          break
       }
+      if (jsonMode) parseStructuredResponse(response)
+      return response
     } catch (error: any) {
       console.warn(`[AI Router] Fallback: ${feature} failed on ${fallback.provider}/${fallback.model}:`, error.message)
       lastError = error
@@ -569,6 +576,21 @@ export async function generateChatCompletion(
   return routedCall(feature, messages)
 }
 
+// Validate complete JSON before accepting a provider response.
+function parseStructuredResponse(raw: string): Record<string, unknown> {
+  const cleaned = stripThinkBlocks(raw).replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(cleaned)
+  } catch {
+    throw new Error('The AI returned incomplete or invalid JSON. Please try again.')
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('The AI response must be a JSON object. Please try again.')
+  }
+  return parsed as Record<string, unknown>
+}
+
 export async function generateJSON(
   prompt: string,
   systemPrompt?: string,
@@ -592,51 +614,7 @@ export async function generateJSON(
     true,
   )
 
-  try {
-    const cleaned = stripThinkBlocks(raw).replace(/```json|```/g, '').trim()
-    // Structured results are shown as plain text, so no markdown symbols may survive
-    return deepStripMarkdown(JSON.parse(cleaned))
-  } catch {
-    console.error(`[AI Router] Failed to parse JSON for ${feature}. Response length: ${raw.length} chars. First 500 chars:`, raw.substring(0, 500))
-    console.error(`[AI Router] Last 200 chars:`, raw.substring(raw.length - 200))
-
-    // ── JSON Repair: try to close truncated responses ──────────────────────
-    try {
-      let repaired = stripThinkBlocks(raw).replace(/```json|```/g, '').trim()
-
-      // Remove trailing comma before attempting to close
-      repaired = repaired.replace(/,\s*$/, '')
-
-      // Close any open string first (naive: remove last unclosed quote line)
-      if ((repaired.match(/"/g) || []).length % 2 !== 0) {
-        const lastQuote = repaired.lastIndexOf('"')
-        repaired = repaired.substring(0, lastQuote)
-      }
-
-      // Close any open object
-      if (!repaired.endsWith('}') && repaired.includes('{')) {
-        repaired += '}'
-      }
-
-      // Close the questions array and root object if needed
-      if (!repaired.endsWith(']') && repaired.includes('[')) {
-        repaired += ']'
-      }
-      if (!repaired.endsWith('}')) {
-        repaired += '}'
-      }
-
-      const parsed = JSON.parse(repaired)
-      console.warn(`[AI Router] Repaired truncated JSON for ${feature} — recovered ${parsed.questions?.length ?? 0} questions.`)
-      return deepStripMarkdown(parsed)
-    } catch (repairError) {
-      console.error(`[AI Router] JSON repair also failed for ${feature}:`, repairError)
-    }
-    // ── End repair ──────────────────────────────────────────────────────────
-
-    // Never hand callers an empty object: they would save it as if it were real content
-    throw new Error('The AI response could not be read. Please try again.')
-  }
+  return deepStripMarkdown(parseStructuredResponse(raw))
 }
 
 // ─── Vision OCR ───────────────────────────────────────────────────────────────

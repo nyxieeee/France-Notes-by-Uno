@@ -26,3 +26,28 @@ export function validQuizQuestion(raw: any, expected: QuestionType): boolean {
 export function questionFingerprint(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 }
+
+/** Remove an appended answer list only when every item matches a real choice.
+ * Match by text, since the selectable choices may already have been shuffled.
+ */
+export function cleanQuizQuestionText(question: string, choices: readonly string[]): string {
+  if (choices.length < 2) return question
+  const labels = [...question.matchAll(/(?:^|\s)(?:\(([A-F])\)|([A-F])[.)])\s+/g)]
+  const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  const expected = choices.map(normalize)
+  for (let start = 0; start < labels.length; start++) {
+    const items = labels.slice(start)
+    if (items.length !== choices.length || items.some((item, i) => (item[1] || item[2]) !== String.fromCharCode(65 + i))) continue
+    const remaining = [...expected]
+    const matches = items.every((item, i) => {
+      const text = question.slice(item.index! + item[0].length, items[i + 1]?.index ?? question.length)
+      const index = remaining.indexOf(normalize(text))
+      if (index === -1) return false
+      remaining.splice(index, 1)
+      return true
+    })
+    const stem = question.slice(0, items[0].index).trim()
+    if (matches && stem) return stem
+  }
+  return question
+}

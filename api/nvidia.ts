@@ -15,6 +15,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const { model, messages, temperature, max_tokens, response_format } = req.body
+  const selectedModel = model || 'nvidia/nemotron-3.5-super-vl-120b-a12b'
 
   try {
     const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
@@ -24,7 +25,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         'Authorization': `Bearer ${NVIDIA_API_KEY}`,
       },
       body: JSON.stringify({
-        model: model || 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        model: selectedModel,
+        // Reserve the output budget for the answer rather than hidden reasoning.
+        ...(selectedModel === 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+          ? { chat_template_kwargs: { enable_thinking: false } } : {}),
         messages,
         temperature,
         max_tokens,
