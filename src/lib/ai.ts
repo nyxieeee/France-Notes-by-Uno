@@ -14,23 +14,18 @@ function stripThinkBlocks(text: string): string {
 }
 
 // ─── Model Registry ───────────────────────────────────────────────────────────
-const MISTRAL_MODEL        = 'ministral-8b-latest'
-const MISTRAL_SMALL_MODEL  = MISTRAL_MODEL
-const MISTRAL_VISION_MODEL = MISTRAL_SMALL_MODEL
 const GEMINI_MODEL         = 'gemini-2.5-flash-lite'
 
+// Groq models
+const GROQ_CHAT_MODEL      = 'openai/gpt-oss-120b'
+const GROQ_VISION_MODEL    = 'qwen/qwen3.8-27b'
+
+// NVIDIA NIM models
+const NVIDIA_CHAT_MODEL    = 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+const NVIDIA_VISION_MODEL  = 'nvidia/nemotron-nano-12b-v2-vl'
+
 // ─── Feature → Provider Routing ──────────────────────────────────────────────
-//  chat        → Mistral Small      (Doc Uno / Nurse Florence)
-//  quiz        → Mistral Small only (no fallback — one provider, batched requests)
-//  retdem      → Mistral Small      (back and forth coaching)
-//  recitation  → Mistral Small      (back and forth coaching)
-//  vision      → Mistral Small      (image input, no fallback)
-//  studybox    → Mistral            (categorization + summary)
-//  knowledge   → Gemini             (search queries, Google Search grounding)
-//  reviewer    → Mistral            (long output, 1B token pool free)
-//  ppt         → Mistral            (long output, 1B token pool free)
-//  funfact     → Gemini             (separate quota, creative)
-// ─────────────────────────────────────────────────────────────────────────────
+// Chat: Groq GPT-OSS 120B. Other generation: NVIDIA. Knowledge/search: Gemini.
 
 export type AIFeature =
   | 'chat'
@@ -44,24 +39,49 @@ export type AIFeature =
   | 'ppt'
   | 'funfact'
 
-type Provider = 'mistral' | 'gemini'
+type Provider = 'groq' | 'nvidia' | 'gemini' | 'cloudflare'
 
 interface RouteConfig {
   provider: Provider
   model: string
 }
 
+// Primary route per feature — the router automatically builds a fallback chain
 const FEATURE_ROUTES: Record<AIFeature, RouteConfig> = {
-  chat:       { provider: 'mistral', model: MISTRAL_SMALL_MODEL },
-  quiz:       { provider: 'mistral', model: MISTRAL_SMALL_MODEL },
-  retdem:     { provider: 'mistral', model: MISTRAL_SMALL_MODEL },
-  recitation: { provider: 'mistral', model: MISTRAL_SMALL_MODEL },
-  vision:     { provider: 'mistral', model: MISTRAL_VISION_MODEL },
-  studybox:   { provider: 'mistral', model: MISTRAL_MODEL },
-  knowledge:  { provider: 'gemini',  model: GEMINI_MODEL },
-  reviewer:   { provider: 'mistral', model: MISTRAL_MODEL },
-  ppt:        { provider: 'mistral', model: MISTRAL_MODEL },
-  funfact:    { provider: 'gemini',  model: GEMINI_MODEL },
+  chat:       { provider: 'groq',   model: GROQ_CHAT_MODEL  },
+  quiz:       { provider: 'nvidia', model: NVIDIA_CHAT_MODEL },
+  retdem:     { provider: 'nvidia', model: NVIDIA_CHAT_MODEL },
+  recitation: { provider: 'nvidia', model: NVIDIA_CHAT_MODEL },
+  vision:     { provider: 'nvidia', model: NVIDIA_VISION_MODEL },
+  studybox:   { provider: 'nvidia', model: NVIDIA_CHAT_MODEL },
+  knowledge:  { provider: 'gemini', model: GEMINI_MODEL     },   // must stay Gemini (grounded search)
+  reviewer:   { provider: 'nvidia', model: NVIDIA_CHAT_MODEL },
+  ppt:        { provider: 'nvidia', model: NVIDIA_CHAT_MODEL },
+  funfact:    { provider: 'nvidia', model: NVIDIA_CHAT_MODEL },
+}
+
+// Ordered fallback chains per starting provider
+// (vision chain stays separate because not all providers support image input)
+const CLOUDFLARE_MODEL = '@cf/openai/gpt-oss-20b'
+const TEXT_FALLBACK_CHAIN: Provider[] = ['nvidia', 'groq', 'cloudflare']
+const VISION_FALLBACK_CHAIN: Provider[] = ['nvidia', 'groq', 'gemini']
+
+function buildFallbackChain(primary: RouteConfig, isVision = false): RouteConfig[] {
+  const chain = isVision ? VISION_FALLBACK_CHAIN : TEXT_FALLBACK_CHAIN
+  const result: RouteConfig[] = []
+  // Always start with the primary
+  result.push(primary)
+  // Then add remaining providers in order
+  for (const provider of chain) {
+    if (provider === primary.provider) continue
+    switch (provider) {
+      case 'groq':    result.push({ provider: 'groq',   model: isVision ? GROQ_VISION_MODEL : GROQ_CHAT_MODEL }); break
+      case 'nvidia':  result.push({ provider: 'nvidia', model: isVision ? NVIDIA_VISION_MODEL : NVIDIA_CHAT_MODEL }); break
+      case 'cloudflare': result.push({ provider: 'cloudflare', model: CLOUDFLARE_MODEL }); break
+      case 'gemini':  result.push({ provider: 'gemini', model: GEMINI_MODEL }); break
+    }
+  }
+  return result
 }
 
 // ─── Personalization ──────────────────────────────────────────────────────────
@@ -164,14 +184,14 @@ export const DOC_UNO_SYSTEM_PROMPT = 'DEFAULT_SYSTEM_PROMPT'
 
 // ─── Provider Callers ─────────────────────────────────────────────────────────
 
-async function callMistral(
-  messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
+async function callGroq(
+  messages: { role: 'system' | 'user' | 'assistant'; content: string | any[] }[],
   model: string,
   temperature = 0.85,
   maxTokens = 12000,
   jsonMode = false,
 ): Promise<string> {
-  const response = await fetch(`${API_BASE}/mistral`, {
+  const response = await fetch(`${API_BASE}/groq`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -185,11 +205,73 @@ async function callMistral(
 
   if (!response.ok) {
     const err = await response.json().catch(() => ({}))
-    throw new Error(err.error || `Mistral API error: ${response.statusText}`)
+    throw new Error(err.error || `Groq API error: ${response.statusText}`)
   }
 
   const data = await response.json()
-  return data.choices[0]?.message?.content || ''
+  const text = stripThinkBlocks(data.choices?.[0]?.message?.content || '')
+  if (!text) throw new Error('AI provider returned an empty response')
+  return text
+}
+
+async function callNvidia(
+  messages: { role: 'system' | 'user' | 'assistant'; content: string | any[] }[],
+  model: string,
+  temperature = 0.85,
+  maxTokens = 12000,
+  jsonMode = false,
+): Promise<string> {
+  const response = await fetch(`${API_BASE}/nvidia`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      messages,
+      temperature,
+      max_tokens: maxTokens,
+      ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+    }),
+  })
+
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error(err.error || `NVIDIA API error: ${response.statusText}`)
+  }
+
+  const data = await response.json()
+  const text = stripThinkBlocks(data.choices?.[0]?.message?.content || '')
+  if (!text) throw new Error('AI provider returned an empty response')
+  return text
+}
+
+async function callCloudflare(
+  messages: { role: 'system' | 'user' | 'assistant'; content: string | any[] }[],
+  model: string,
+  temperature = 0.85,
+  maxTokens = 12000,
+  jsonMode = false,
+): Promise<string> {
+  const response = await fetch(`${API_BASE}/cloudflare`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      messages,
+      temperature,
+      max_tokens: maxTokens,
+      ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+    }),
+  })
+
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new Error(err.error || `Cloudflare API error: ${response.statusText}`)
+  }
+
+  const data = await response.json()
+  const text = stripThinkBlocks(data.choices?.[0]?.message?.content || '')
+  if (!text) throw new Error('AI provider returned an empty response')
+  return text
 }
 
 async function callGemini(
@@ -421,9 +503,7 @@ export async function callGeminiGroundedSearch(
 // ─── Core Router ──────────────────────────────────────────────────────────────
 
 // Features that stick to their primary provider and never fall back.
-// (Quizzes used to, back when one request wrote the whole quiz; they now go 5 questions at a time,
-// which Gemini handles fine, so a Mistral outage or rate limit no longer stops her quiz.)
-const SINGLE_PROVIDER_FEATURES: AIFeature[] = []
+const SINGLE_PROVIDER_FEATURES: AIFeature[] = ['knowledge']
 
 async function routedCall(
   feature: AIFeature,
@@ -434,20 +514,21 @@ async function routedCall(
 ): Promise<string> {
   const route = FEATURE_ROUTES[feature]
 
-  // Construct the chain of fallback providers starting with the primary route
-  const providersOrdered = SINGLE_PROVIDER_FEATURES.includes(feature) ? [route] : [
-    route,
-    ...(route.provider === 'gemini' ? [{ provider: 'mistral' as Provider, model: MISTRAL_MODEL }] : []),
-    ...(route.provider === 'mistral' ? [{ provider: 'gemini' as Provider, model: GEMINI_MODEL }] : []),
-  ]
+  const chain = SINGLE_PROVIDER_FEATURES.includes(feature)
+    ? [route]
+    : buildFallbackChain(route, feature === 'vision')
 
   let lastError: any = null
-  for (const fallback of providersOrdered) {
+  for (const fallback of chain) {
     try {
       console.log(`[AI Router] Attempting ${feature} on ${fallback.provider}/${fallback.model}...`)
       switch (fallback.provider) {
-        case 'mistral':
-          return await callMistral(messages, fallback.model, temperature, maxTokens, jsonMode)
+        case 'groq':
+          return await callGroq(messages, fallback.model, temperature, maxTokens, jsonMode)
+        case 'nvidia':
+          return await callNvidia(messages, fallback.model, temperature, maxTokens, jsonMode)
+        case 'cloudflare':
+          return await callCloudflare(messages, fallback.model, temperature, maxTokens, jsonMode)
         case 'gemini':
           return await callGemini(messages, fallback.model, temperature, maxTokens, jsonMode)
       }
@@ -558,36 +639,137 @@ export async function generateJSON(
   }
 }
 
-// ─── Vision (Mistral only) ────────────────────────────────────────────────────
-// Mistral Small reads images natively (successor to Pixtral), via the chat endpoint
+// ─── Vision OCR ───────────────────────────────────────────────────────────────
+// OCR: Tesseract.js ? NVIDIA Nemotron VL ? Groq Qwen 3.8 ? Gemini.
 
-export async function visionExtractText(imageBase64: string): Promise<string> {
-  const response = await fetch(`${API_BASE}/mistral`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: MISTRAL_VISION_MODEL,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: 'Extract all handwritten or typed text from this image. If it is a nursing or medical diagram, describe the key concepts clearly. Output ONLY the extracted text and concepts.' },
-            { type: 'image_url', image_url: imageBase64 },
-          ],
-        },
-      ],
+const OCR_TEXT_PROMPT = 'Extract all handwritten or typed text from this image. If it is a nursing or medical diagram, describe the key concepts clearly. Output ONLY the extracted text and concepts.'
+
+let tesseractWorkerPromise: Promise<import('tesseract.js').Worker> | null = null
+
+async function getTesseractWorker() {
+  if (!tesseractWorkerPromise) {
+    tesseractWorkerPromise = (async () => {
+      const { createWorker } = await import('tesseract.js')
+      return await createWorker('eng')
+    })().catch(err => {
+      tesseractWorkerPromise = null
+      throw err
+    })
+  }
+  return tesseractWorkerPromise
+}
+
+async function tesseractExtractText(imageBase64: string): Promise<{ text: string; confidence: number }> {
+  const worker = await getTesseractWorker()
+  const { data } = await worker.recognize(imageBase64)
+  return {
+    text: (data?.text || '').trim(),
+    confidence: data?.confidence ?? 0,
+  }
+}
+
+async function callVisionProvider(
+  imageBase64: string,
+  provider: 'groq' | 'nvidia' | 'gemini',
+): Promise<string> {
+  const endpoint = `${API_BASE}/${provider}`
+
+  let body: any
+
+  if (provider === 'gemini') {
+    const match = /^data:(image\/[\w.+-]+);base64,([\s\S]+)$/.exec(imageBase64)
+    if (!match) throw new Error('Gemini OCR requires a base64 image data URL')
+    body = {
+      model: GEMINI_MODEL,
+      contents: [{ role: 'user', parts: [
+        { text: OCR_TEXT_PROMPT },
+        { inlineData: { mimeType: match[1], data: match[2] } },
+      ] }],
+      generationConfig: { temperature: 0.2, maxOutputTokens: 4096 },
+    }
+  } else if (provider === 'groq') {
+    // Groq Qwen 3.8 uses standard OpenAI vision format
+    body = {
+      model: GROQ_VISION_MODEL,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: OCR_TEXT_PROMPT },
+          { type: 'image_url', image_url: { url: imageBase64 } },
+        ],
+      }],
       temperature: 0.2,
       max_tokens: 4096,
-    }),
+    }
+  } else {
+    // NVIDIA Nemotron VL uses OpenAI vision format
+    body = {
+      model: NVIDIA_VISION_MODEL,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: OCR_TEXT_PROMPT },
+          { type: 'image_url', image_url: { url: imageBase64 } },
+        ],
+      }],
+      temperature: 0.2,
+      max_tokens: 4096,
+    }
+  }
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
   })
 
   if (!response.ok) {
     const err = await response.json().catch(() => ({}))
-    console.error('[AI Vision] Mistral OCR failed:', err.error || response.statusText)
-    throw new Error(err.error || `Mistral vision error: ${response.statusText}`)
+    console.error(`[AI Vision] ${provider} OCR failed:`, err.error || response.statusText)
+    throw new Error(err.error || `${provider} vision error: ${response.statusText}`)
   }
 
   const data = await response.json()
-  const raw = data.choices?.[0]?.message?.content || ''
-  return raw.trim() || 'No text extracted.'
+  const raw = provider === 'gemini'
+    ? (data.candidates?.[0]?.content?.parts || []).map((part: { text?: string }) => part.text || '').join('')
+    : data.choices?.[0]?.message?.content || ''
+  const text = stripThinkBlocks(raw)
+  if (!text || /^no text extracted[.!]?$/i.test(text)) throw new Error(provider + ' returned no OCR text')
+  return text
 }
+
+export async function visionExtractText(imageBase64: string): Promise<string> {
+  // 1. Primary: Tesseract.js (client-side, unlimited & free)
+  let tesseractText = ''
+  try {
+    console.log('[OCR] Trying primary OCR with Tesseract.js...')
+    const result = await tesseractExtractText(imageBase64)
+    tesseractText = result.text
+    // If Tesseract got solid readable text with decent confidence, return it immediately
+    if (tesseractText.length >= 20 && result.confidence >= 45) {
+      return tesseractText
+    }
+    console.warn(`[OCR] Tesseract.js low confidence (${result.confidence}) or short text (${tesseractText.length} chars); falling back to AI OCR...`)
+  } catch (error: any) {
+    console.warn('[OCR] Tesseract.js failed, falling back to AI OCR:', error?.message || error)
+  }
+
+  // 2. Cloud OCR: NVIDIA, Groq Qwen 3.8, Gemini.
+  const providers: Array<'nvidia' | 'groq' | 'gemini'> = ['nvidia', 'groq', 'gemini']
+  let lastError: any = null
+
+  for (const provider of providers) {
+    try {
+      console.log(`[AI Vision] Trying AI OCR fallback on ${provider}...`)
+      return await callVisionProvider(imageBase64, provider)
+    } catch (error: any) {
+      console.warn(`[AI Vision] OCR failed on ${provider}:`, error.message)
+      lastError = error
+    }
+  }
+
+  // If AI providers all failed (e.g., keys not set) but Tesseract extracted something, return it
+  if (tesseractText) return tesseractText
+
+  throw lastError || new Error('All OCR providers failed')
+}// Chat: Groq GPT-OSS 120B. Other generation: NVIDIA. Knowledge/search: Gemini.

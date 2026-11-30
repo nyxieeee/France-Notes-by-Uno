@@ -28,8 +28,12 @@ if (existsSync(envPath)) {
   }
 }
 
-const MISTRAL_API_KEY = process.env.VITE_MISTRAL_API_KEY
-const GEMINI_API_KEY = process.env.VITE_GEMINI_API_KEY
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY
+const GROQ_API_KEY = process.env.GROQ_API_KEY || process.env.VITE_GROQ_API_KEY
+const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY || process.env.VITE_NVIDIA_API_KEY
+
+const CLOUDFLARE_API_TOKEN = process.env.CLOUDFLARE_API_TOKEN
+const CLOUDFLARE_ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID
 
 const EDGE_VOICES = {
   DOC_UNO: 'en-US-AndrewMultilingualNeural',
@@ -55,7 +59,7 @@ async function edgeSpeech(text, voice) {
   }
 }
 
-if (!MISTRAL_API_KEY && !GEMINI_API_KEY) {
+if (!GEMINI_API_KEY && !GROQ_API_KEY && !NVIDIA_API_KEY && !(CLOUDFLARE_API_TOKEN && CLOUDFLARE_ACCOUNT_ID)) {
   console.warn('⚠ No API keys found in .env. Create a .env file from .env.example')
 }
 
@@ -97,18 +101,7 @@ async function handleRequest(req, res) {
   }
 
   try {
-    if (path === '/api/mistral') {
-      if (!MISTRAL_API_KEY) throw new Error('VITE_MISTRAL_API_KEY not set')
-      const apiRes = await fetch('https://api.mistral.ai/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${MISTRAL_API_KEY}` },
-        body: JSON.stringify({ ...body, model: 'ministral-8b-latest' }),
-      })
-      const data = await apiRes.json()
-      res.writeHead(apiRes.status, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify(data))
-
-    } else if (path === '/api/gemini') {
+    if (path === '/api/gemini') {
       if (!GEMINI_API_KEY) throw new Error('VITE_GEMINI_API_KEY not set')
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${body.model}:generateContent?key=${GEMINI_API_KEY}`
       const apiRes = await fetch(url, {
@@ -119,6 +112,39 @@ async function handleRequest(req, res) {
       const data = await apiRes.json()
       res.writeHead(apiRes.status, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(data))
+
+    } else if (path === '/api/groq') {
+      if (!GROQ_API_KEY) throw new Error('GROQ_API_KEY not set')
+      const apiRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${GROQ_API_KEY}` },
+        body: JSON.stringify({ ...body, model: body.model || 'openai/gpt-oss-120b' }),
+      })
+      const data = await apiRes.json()
+      res.writeHead(apiRes.status, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(data))
+
+    } else if (path === '/api/nvidia') {
+      if (!NVIDIA_API_KEY) throw new Error('NVIDIA_API_KEY not set')
+      const apiRes = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${NVIDIA_API_KEY}` },
+        body: JSON.stringify({ ...body, model: body.model || 'nvidia/nemotron-3.5-super-vl-120b-a12b' }),
+      })
+      const data = await apiRes.json()
+      res.writeHead(apiRes.status, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(data))
+
+    } else if (path === '/api/cloudflare') {
+      if (!CLOUDFLARE_API_TOKEN || !CLOUDFLARE_ACCOUNT_ID) throw new Error('Cloudflare credentials not configured')
+      const apiRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(CLOUDFLARE_ACCOUNT_ID)}/ai/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${CLOUDFLARE_API_TOKEN}` },
+        body: JSON.stringify({ model: '@cf/openai/gpt-oss-20b', messages: body.messages, temperature: body.temperature, max_tokens: body.max_tokens, ...(body.response_format ? { response_format: { type: 'json_object' } } : {}) }),
+      })
+      const data = await apiRes.json()
+      res.writeHead(apiRes.status, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(apiRes.ok ? data : { error: data.errors?.[0]?.message || data.error?.message || 'Cloudflare request failed' }))
 
     } else if (path === '/api/tts') {
       const { text, speaker, voice } = body
@@ -144,6 +170,6 @@ async function handleRequest(req, res) {
 const PORT = 3001
 createServer(handleRequest).listen(PORT, () => {
   console.log(`✅ API dev server running on http://localhost:${PORT}`)
-  console.log(`   Routes: /api/mistral, /api/gemini, /api/tts`)
+  console.log(`   Routes: /api/groq, /api/nvidia, /api/gemini, /api/cloudflare, /api/tts`)
   console.log(`   Start Vite in another terminal: npm run dev`)
 })

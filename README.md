@@ -11,7 +11,6 @@
 [![React](https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178c6?style=flat-square&logo=typescript)](https://typescriptlang.org)
 [![Vite](https://img.shields.io/badge/Vite-8-646cff?style=flat-square&logo=vite)](https://vitejs.dev)
-[![Mistral](https://img.shields.io/badge/Mistral-Small-fa520f?style=flat-square)](https://mistral.ai)
 [![Supabase](https://img.shields.io/badge/Supabase-Auth-3ecf8e?style=flat-square&logo=supabase)](https://supabase.com)
 [![License](https://img.shields.io/badge/License-MIT-pink?style=flat-square)](LICENSE)
 
@@ -49,7 +48,7 @@ Unlike generic study apps, France Notes is designed to feel *personal, comfortin
 |-------|-----------|
 | Frontend | React 19 + TypeScript |
 | Build Tool | Vite 8 |
-| AI | [Mistral](https://mistral.ai) (chat, quizzes, OCR, reviewers) + [Gemini](https://ai.google.dev) (Knowledge Garden, fun facts) |
+| AI | Tesseract.js (primary OCR), Groq (chat and fallbacks), NVIDIA Nemotron (generation and OCR fallback), Cloudflare Workers AI (final text backup), Gemini (search, Knowledge Garden and OCR fallback) |
 | Auth & DB | [Supabase](https://supabase.com) |
 | Styling | Tailwind CSS + custom design tokens |
 | State | Zustand + React Query |
@@ -63,7 +62,7 @@ Unlike generic study apps, France Notes is designed to feel *personal, comfortin
 ### Prerequisites
 
 - [Node.js](https://nodejs.org) v18+
-- A free [Mistral API key](https://console.mistral.ai/api-keys)
+- A [Groq API key](https://console.groq.com/keys) and an [NVIDIA API key](https://build.nvidia.com)
 - A free [Gemini API key](https://aistudio.google.com/app/apikey)
 - A [Supabase](https://supabase.com) project (for auth)
 
@@ -79,7 +78,7 @@ npm install
 
 # Set up environment variables
 cp .env.example .env
-# Fill in your Mistral, Gemini, ElevenLabs and Supabase credentials in .env
+# Fill in your Groq, NVIDIA, Gemini and Supabase credentials in .env
 ```
 
 ### Running locally
@@ -124,3 +123,7 @@ Made with 🌸 by **Uno**, for **France**
 *"Babe 😭 you've got this."*
 
 </div>
+
+### Optional Cloudflare backup
+
+Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env` and your deployment environment. The token needs Workers AI Read permission. The server uses `@cf/openai/gpt-oss-20b` only after the primary and other text fallback fail. Cloudflare is not used for OCR or grounded search. Workers Free has a daily free compute allocation; this integration does not enable billing.
